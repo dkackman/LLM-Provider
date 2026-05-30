@@ -10,3 +10,4 @@ node_modules/
 
 # Docker Compose override local
 docker-compose.override.yml
+.claude/
