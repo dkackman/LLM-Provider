@@ -1,5 +1,5 @@
 // provider-agent/src/gpu-monitor.js
-// Détection GPU via nvidia-smi
+// GPU detection via nvidia-smi
 
 import { exec } from 'child_process';
 import { promisify } from 'util';
@@ -18,12 +18,12 @@ export async function detectGpu() {
       vramGb: Math.floor(vramMb / 1024)
     };
   } catch (err) {
-    throw new Error('nvidia-smi non disponible. Drivers NVIDIA installés ?');
+    throw new Error('nvidia-smi not available. Are NVIDIA drivers installed?');
   }
 }
 
 /**
- * Liste TOUS les GPUs detectes avec leur index (pour multi-GPU).
+ * Lists ALL detected GPUs with their index (for multi-GPU setups).
  */
 export async function detectAllGpus() {
   try {
@@ -42,7 +42,7 @@ export async function detectAllGpus() {
       };
     });
   } catch (err) {
-    throw new Error('nvidia-smi non disponible. Drivers NVIDIA installés ?');
+    throw new Error('nvidia-smi not available. Are NVIDIA drivers installed?');
   }
 }
 

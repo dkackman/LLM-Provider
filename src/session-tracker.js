@@ -1,13 +1,13 @@
 // provider-agent/src/session-tracker.js
-// Proxy LLM + tracking d'usage par session via WebSocket avec la plateforme.
+// LLM proxy + per-session usage tracking via WebSocket with the platform.
 
 import WebSocket from 'ws';
 import axios from 'axios';
 import { buildWsUrl } from './auth.js';
 import { ensureModelLoaded, getCurrentModel, getCurrentPort, stopLlamaServer } from './llama-manager.js';
 
-// Timer d'unload — partage module-level pour qu'une nouvelle session-start
-// puisse annuler l'unload programme par la session-end precedente.
+// Module-level idle unload timer — a new session-start can cancel
+// the unload scheduled by the previous session-end.
 let idleUnloadTimer = null;
 
 function cancelIdleUnload() {
@@ -20,16 +20,16 @@ function cancelIdleUnload() {
 function scheduleIdleUnload(config) {
   cancelIdleUnload();
   const seconds = Number(config?.idleUnloadSeconds);
-  // 0 ou negatif = on garde le modele en VRAM indefiniment (ancien comportement)
+  // 0 or negative = keep the model in VRAM indefinitely
   if (!Number.isFinite(seconds) || seconds <= 0) return;
-  console.log(`   💤 Aucune session active — unload de llama-server dans ${seconds}s pour liberer la VRAM`);
+  console.log(`   💤 No active session — unloading llama-server in ${seconds}s to free VRAM`);
   idleUnloadTimer = setTimeout(async () => {
     idleUnloadTimer = null;
     try {
       await stopLlamaServer();
-      console.log(`   🧹 llama-server unload — VRAM liberee`);
+      console.log(`   🧹 llama-server unloaded — VRAM freed`);
     } catch (err) {
-      console.error(`   ⚠️  Erreur unload llama-server : ${err.message}`);
+      console.error(`   ⚠️  Error unloading llama-server: ${err.message}`);
     }
   }, seconds * 1000);
 }
@@ -56,7 +56,7 @@ export function startSessionProxy({ gpuId, config }) {
     ws = new WebSocket(wsUrl);
 
     ws.on('open', () => {
-      console.log(`   ✅ WS plateforme connecte (gpu ${gpuId})`);
+      console.log(`   ✅ Platform WS connected (gpu ${gpuId})`);
       reconnectDelay = RECONNECT_BASE_MS;
       heartbeatTimer = setInterval(() => safeSend({ type: 'heartbeat', ts: Date.now() }), 30_000);
     });
@@ -70,7 +70,7 @@ export function startSessionProxy({ gpuId, config }) {
 
       if (msg.type === 'session-start') {
         const modelName = msg.payload?.modelName;
-        // Une session redemarre : annule l'unload programme (si y'en a un)
+        // New session starting — cancel any pending idle unload
         cancelIdleUnload();
         sessions.set(msg.sessionId, {
           modelName,
@@ -83,7 +83,7 @@ export function startSessionProxy({ gpuId, config }) {
         const alreadyLoaded = getCurrentModel() === modelName;
         if (!alreadyLoaded) {
           safeSend({ type: 'session-loading', sessionId: msg.sessionId, modelName });
-          console.log(`   ⏳ Session ${msg.sessionId} : chargement ${modelName}...`);
+          console.log(`   ⏳ Session ${msg.sessionId}: loading ${modelName}...`);
         }
 
         try {
@@ -96,15 +96,15 @@ export function startSessionProxy({ gpuId, config }) {
             modelName,
             coldStart: swapped,
           });
-          console.log(`   ▶️  Session ${msg.sessionId} prete (${modelName}${swapped ? ', cold' : ', warm'})`);
+          console.log(`   ▶️  Session ${msg.sessionId} ready (${modelName}${swapped ? ', cold' : ', warm'})`);
         } catch (err) {
           sessions.delete(msg.sessionId);
           safeSend({
             type: 'session-error',
             sessionId: msg.sessionId,
-            error: `Chargement modele : ${err.message}`,
+            error: `Model load failed: ${err.message}`,
           });
-          console.error(`   ❌ Session ${msg.sessionId} : ${err.message}`);
+          console.error(`   ❌ Session ${msg.sessionId}: ${err.message}`);
         }
         return;
       }
@@ -112,7 +112,7 @@ export function startSessionProxy({ gpuId, config }) {
       if (msg.type === 'llm-request') {
         const s = sessions.get(msg.sessionId);
         if (!s || !s.ready) {
-          safeSend({ type: 'llm-error', sessionId: msg.sessionId, error: 'session pas prete' });
+          safeSend({ type: 'llm-error', sessionId: msg.sessionId, error: 'session not ready' });
           return;
         }
         try {
@@ -139,12 +139,12 @@ export function startSessionProxy({ gpuId, config }) {
 
       if (msg.type === 'benchmark-start') {
         const { modelName, prompt, maxTokens = 30 } = msg;
-        console.log(`   🧪 Benchmark demande pour : ${modelName}`);
+        console.log(`   🧪 Benchmark requested for: ${modelName}`);
 
-        // Si benchmark deja fait au setup, on le re-utilise (gagne 1-2 min)
+        // Reuse benchmark from setup if available (saves 1-2 min)
         const localModel = (config.models || []).find(m => m.name === modelName);
         if (localModel?.benchmark?.passed) {
-          console.log(`   ♻️  Re-utilise benchmark du setup : ${localModel.benchmark.tokensPerSec} tok/s`);
+          console.log(`   ♻️  Reusing setup benchmark: ${localModel.benchmark.tokensPerSec} tok/s`);
           safeSend({
             type: 'benchmark-result',
             modelName,
@@ -169,9 +169,9 @@ export function startSessionProxy({ gpuId, config }) {
               max_tokens: maxTokens,
               temperature: 0,
               stream: false,
-              // Desactive le thinking au niveau du template (Qwen 3+) — sans
-              // ca le template injecte <think>...</think> et le modele brule
-              // tous ses tokens en reflexion avant de repondre.
+              // Disable thinking at the template level (Qwen 3+) — without this
+              // the template injects <think>...</think> and the model burns
+              // all its tokens on reasoning before answering.
               chat_template_kwargs: { enable_thinking: false },
             },
             { timeout: 90_000 },
@@ -183,8 +183,8 @@ export function startSessionProxy({ gpuId, config }) {
           const inferenceMs = tDone - tLoaded;
           const tokensPerSec = totalTokens / (inferenceMs / 1000);
 
-          // Recupere le n_ctx reellement charge par llama-server (peut differer
-          // de la valeur configuree si le modele a un n_ctx_train plus petit).
+          // Fetch the actual n_ctx loaded by llama-server (may differ from config
+          // if the model's n_ctx_train is smaller than requested).
           let actualCtx = null;
           try {
             const port = getCurrentPort() || config.localLlamaPort;
@@ -194,7 +194,7 @@ export function startSessionProxy({ gpuId, config }) {
               ?? d.n_ctx_per_seq
               ?? d.default_generation_settings?.params?.n_ctx
               ?? null;
-          } catch (_) { /* /props peut ne pas etre dispo selon la version */ }
+          } catch (_) { /* /props may not be available on older builds */ }
 
           safeSend({
             type: 'benchmark-result',
@@ -206,10 +206,10 @@ export function startSessionProxy({ gpuId, config }) {
             response: text,
             actualCtx,
           });
-          console.log(`   ✅ Benchmark OK : ${tokensPerSec.toFixed(1)} tok/s, ${inferenceMs}ms`);
+          console.log(`   ✅ Benchmark OK: ${tokensPerSec.toFixed(1)} tok/s, ${inferenceMs}ms`);
         } catch (err) {
           safeSend({ type: 'benchmark-error', modelName, error: err.message });
-          console.error(`   ❌ Benchmark KO : ${err.message}`);
+          console.error(`   ❌ Benchmark failed: ${err.message}`);
         }
         return;
       }
@@ -218,12 +218,12 @@ export function startSessionProxy({ gpuId, config }) {
         const s = sessions.get(msg.sessionId);
         if (s) {
           const durationSec = Math.floor((Date.now() - s.startedAt) / 1000);
-          console.log(`   ⏹  Session ${msg.sessionId} terminee (${durationSec}s)`);
+          console.log(`   ⏹  Session ${msg.sessionId} ended (${durationSec}s)`);
           sessions.delete(msg.sessionId);
         }
-        // Plus aucune session : programme un unload de llama-server pour
-        // liberer la VRAM. Annule par toute nouvelle session-start qui arrive
-        // dans la fenetre. Defaut : 5 minutes (config.idleUnloadSeconds).
+        // No more active sessions: schedule an llama-server unload to free VRAM.
+        // Cancelled by any new session-start that arrives within the window.
+        // Default: 5 minutes (config.idleUnloadSeconds).
         if (sessions.size === 0) {
           scheduleIdleUnload(config);
         }
@@ -236,10 +236,10 @@ export function startSessionProxy({ gpuId, config }) {
       if (stopped) return;
 
       const reasonStr = reason?.toString() || '';
-      console.log(`   ⚠️  WS ferme (${code} ${reasonStr}), reconnexion dans ${reconnectDelay}ms`);
+      console.log(`   ⚠️  WS closed (${code} ${reasonStr}), reconnecting in ${reconnectDelay}ms`);
 
       if (code === 1008) {
-        console.error('   ❌ Auth WS refusee — verifie authToken et que le GPU est bien enregistre');
+        console.error('   ❌ WS auth rejected — check authToken and that the GPU is registered');
         return;
       }
 
@@ -248,7 +248,7 @@ export function startSessionProxy({ gpuId, config }) {
     });
 
     ws.on('error', (err) => {
-      console.error('   WS erreur:', err.message);
+      console.error('   WS error:', err.message);
     });
   }
 

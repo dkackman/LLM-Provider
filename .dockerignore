@@ -1,4 +1,4 @@
-# Exclut les fichiers lourds ou sensibles du contexte de build Docker
+# Exclude heavy or sensitive files from the Docker build context
 config.json
 models/
 *.gguf

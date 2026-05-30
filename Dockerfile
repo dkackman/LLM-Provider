@@ -1,4 +1,4 @@
-# ── Étape 1 : build llama.cpp avec support CUDA ──────────────────────────────
+# ── Stage 1: build llama.cpp with CUDA support ────────────────────────────────
 FROM nvidia/cuda:12.4.1-devel-ubuntu22.04 AS llama-builder
 
 ARG CUDA_ARCHITECTURES="75;80;86;89;90"
@@ -14,7 +14,7 @@ RUN cmake -S /llama.cpp -B /llama.cpp/build \
     -DCMAKE_CUDA_ARCHITECTURES="${CUDA_ARCHITECTURES}" \
     && cmake --build /llama.cpp/build --target llama-server -j$(nproc)
 
-# ── Étape 2 : image finale ────────────────────────────────────────────────────
+# ── Stage 2: final image ──────────────────────────────────────────────────────
 FROM nvidia/cuda:12.4.1-runtime-ubuntu22.04
 
 RUN apt-get update && apt-get install -y \
@@ -23,17 +23,17 @@ RUN apt-get update && apt-get install -y \
 
 WORKDIR /app
 
-# Dépendances Node
+# Node dependencies
 COPY package.json ./
 RUN npm install --omit=dev
 
-# Code source de l'agent
+# Agent source code
 COPY src/ ./src/
 COPY config.example.json ./
 
-# Binaire llama-server compilé dans l'étape précédente
+# llama-server binary compiled in the previous stage
 COPY --from=llama-builder /llama.cpp/build/bin/llama-server /usr/local/bin/llama-server
 
-# config.json et models/ sont montés en volume au runtime (voir docker-compose.yml)
+# config.json and models/ are mounted as volumes at runtime (see docker-compose.yml)
 
 CMD ["node", "src/index.js"]

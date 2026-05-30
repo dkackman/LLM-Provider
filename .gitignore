@@ -1,13 +1,14 @@
-# Config locale — contient le JWT, NE PAS committer
+# Local config — contains the JWT, DO NOT commit
 config.json
 
-# Fichiers modeles GGUF (gros binaires)
+# GGUF model files (large binaries)
 models/
 *.gguf
 
 # Node
 node_modules/
 
-# Docker Compose override local
+# Local Docker Compose override
 docker-compose.override.yml
+
 .claude/

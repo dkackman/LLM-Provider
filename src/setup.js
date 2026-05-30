@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // provider-agent/src/setup.js
-// Setup interactif : guide le fournisseur dans l'auth wallet + update config.json.
+// Interactive setup: walks the provider through wallet auth + config.json update.
 //
-// Usage : npm run setup
+// Usage: npm run setup
 
 import fs from 'fs';
 import path from 'path';
@@ -19,10 +19,10 @@ function loadConfig() {
     return JSON.parse(fs.readFileSync(configPath, 'utf8'));
   }
   if (fs.existsSync(examplePath)) {
-    console.log('Création de config.json depuis config.example.json');
+    console.log('Creating config.json from config.example.json');
     return JSON.parse(fs.readFileSync(examplePath, 'utf8'));
   }
-  throw new Error('Ni config.json ni config.example.json trouvé');
+  throw new Error('Neither config.json nor config.example.json found');
 }
 
 function saveConfig(config) {
@@ -41,86 +41,86 @@ async function main() {
 
   const config = loadConfig();
 
-  const platformUrl = (await prompt(`URL du backend [${config.platformUrl || 'http://localhost:3001'}] : `))
-    || config.platformUrl || 'http://localhost:3001';
+  const platformUrl = (await prompt(`Backend URL [${config.platformUrl || 'https://backend.chia-offer.com'}]: `))
+    || config.platformUrl || 'https://backend.chia-offer.com';
   config.platformUrl = platformUrl;
 
-  const walletAddress = (await prompt(`Ton adresse Chia (xch1...) [${config.chiaWalletAddress || ''}] : `))
+  const walletAddress = (await prompt(`Your Chia address (xch1...) [${config.chiaWalletAddress || ''}]: `))
     || config.chiaWalletAddress;
   if (!walletAddress || !walletAddress.startsWith('xch1')) {
-    console.error('Adresse invalide (doit commencer par xch1)');
+    console.error('Invalid address (must start with xch1)');
     process.exit(1);
   }
   config.chiaWalletAddress = walletAddress;
 
   console.log('');
-  console.log(`1. Demande du challenge a ${platformUrl}...`);
+  console.log(`1. Requesting challenge from ${platformUrl}...`);
   let challenge;
   try {
     const { data } = await axios.post(`${platformUrl}/api/auth/challenge`, { walletAddress });
     challenge = data.challenge;
-    console.log(`   OK : challenge recu (expire dans ${Math.round(data.ttlMs / 60000)} min)`);
+    console.log(`   OK: challenge received (expires in ${Math.round(data.ttlMs / 60000)} min)`);
   } catch (err) {
-    console.error(`   ECHEC : ${err.response?.data?.error || err.message}`);
+    console.error(`   FAILED: ${err.response?.data?.error || err.message}`);
     process.exit(1);
   }
 
   console.log('');
-  console.log('2. SIGNE ce challenge avec ton wallet :');
+  console.log('2. SIGN this challenge with your wallet:');
   console.log('');
-  console.log(`   Challenge (hex 32 bytes) :`);
+  console.log('   Challenge (hex 32 bytes):');
   console.log(`   ${challenge}`);
   console.log('');
-  console.log('   Options de signature :');
-  console.log('   a) Goby Wallet (browser) : ouvre la console DevTools et execute :');
+  console.log('   Signing options:');
+  console.log('   a) Goby Wallet (browser): open DevTools console and run:');
   console.log(`      await window.chia.request({ method: 'signMessage', params: { message: '${challenge}' } })`);
-  console.log('      Copie le JSON retourne (contient signature + pubkey/publicKey)');
+  console.log('      Copy the returned JSON (contains signature + pubkey/publicKey)');
   console.log('');
-  console.log('   b) Chia CLI / script Python custom avec AugSchemeMPL.sign(sk, bytes.fromhex(challenge))');
+  console.log('   b) Chia CLI / custom Python script with AugSchemeMPL.sign(sk, bytes.fromhex(challenge))');
   console.log('');
 
-  const pubkey = await prompt('   Colle ta pubkey (hex 48 bytes) : ');
-  const signature = await prompt('   Colle ta signature (hex 96 bytes) : ');
+  const pubkey = await prompt('   Paste your pubkey (hex 48 bytes = 96 chars): ');
+  const signature = await prompt('   Paste your signature (hex 96 bytes = 192 chars): ');
 
-  if (pubkey.length !== 96) {  // 48 bytes = 96 hex chars
-    console.error(`   ECHEC : pubkey doit faire 96 hex chars (recu ${pubkey.length})`);
+  if (pubkey.length !== 96) {
+    console.error(`   FAILED: pubkey must be 96 hex chars (got ${pubkey.length})`);
     process.exit(1);
   }
-  if (signature.length !== 192) {  // 96 bytes = 192 hex chars
-    console.error(`   ECHEC : signature doit faire 192 hex chars (recu ${signature.length})`);
+  if (signature.length !== 192) {
+    console.error(`   FAILED: signature must be 192 hex chars (got ${signature.length})`);
     process.exit(1);
   }
 
   console.log('');
-  console.log('3. Verification de la signature...');
+  console.log('3. Verifying signature...');
   let token;
   try {
     const { data } = await axios.post(`${platformUrl}/api/auth/verify`, {
       walletAddress, pubkey, signature,
     });
     token = data.token;
-    console.log(`   OK : JWT recu (user ${data.user.id})`);
+    console.log(`   OK: JWT received (user ${data.user.id})`);
   } catch (err) {
-    console.error(`   ECHEC : ${err.response?.data?.error || err.message}`);
-    console.error('   Verifie que la pubkey correspond bien a la cle qui a signe.');
+    console.error(`   FAILED: ${err.response?.data?.error || err.message}`);
+    console.error('   Make sure the pubkey matches the key that signed.');
     process.exit(1);
   }
 
   config.authToken = token;
 
   console.log('');
-  console.log('4. Configuration GPU optionnelle (Enter pour garder existant) :');
+  console.log('4. Optional GPU configuration (press Enter to keep existing):');
 
-  const llamaCpp = await prompt(`   Chemin llama-server [${config.llamaCppPath || ''}] : `);
+  const llamaCpp = await prompt(`   llama-server path [${config.llamaCppPath || ''}]: `);
   if (llamaCpp) config.llamaCppPath = llamaCpp;
 
-  const rate = await prompt(`   Tarif USD/heure [${config.rateUsdPerHour ?? 0.5}] : `);
+  const rate = await prompt(`   Rate USD/hour [${config.rateUsdPerHour ?? 0.5}]: `);
   if (rate) config.rateUsdPerHour = parseFloat(rate);
 
-  const payout = await prompt(`   Devise payout (BYC/XCH) [${config.payoutPreference || 'XCH'}] : `);
+  const payout = await prompt(`   Payout currency (XCH/BYC) [${config.payoutPreference || 'XCH'}]: `);
   if (payout) {
     if (!['BYC', 'XCH'].includes(payout.toUpperCase())) {
-      console.error('   payoutPreference doit etre BYC ou XCH');
+      console.error('   payoutPreference must be BYC or XCH');
       process.exit(1);
     }
     config.payoutPreference = payout.toUpperCase();
@@ -130,23 +130,23 @@ async function main() {
 
   console.log('');
   console.log('==========================================');
-  console.log('  Setup termine !');
+  console.log('  Setup complete!');
   console.log('==========================================');
   console.log('');
-  console.log(`Config sauvegardee dans ${configPath}`);
-  console.log(`Token JWT valide 7 jours.`);
+  console.log(`Config saved to ${configPath}`);
+  console.log('JWT token valid for 7 days.');
   console.log('');
-  console.log('Tu peux maintenant lancer l\'agent :');
+  console.log('You can now start the agent:');
   console.log('  npm start');
   console.log('');
-  console.log('Rappel : verifie que llamaCppPath et models[].path pointent bien vers');
-  console.log('des fichiers existants avant de lancer.');
+  console.log('Reminder: verify that llamaCppPath and models[].path point to');
+  console.log('existing files before starting.');
 
   rl.close();
 }
 
 main().catch(err => {
-  console.error('Erreur fatale :', err.message);
+  console.error('Fatal error:', err.message);
   rl.close();
   process.exit(1);
 });
